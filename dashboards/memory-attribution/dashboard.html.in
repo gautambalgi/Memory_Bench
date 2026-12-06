@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MemoryBench | Harbor release study</title>
+<script><!-- PLOTLY --></script>
+<style>
+:root {color-scheme:dark;--page:#101719;--panel:#192426;--border:#395054;--ink:#f2f7f5;--muted:#b2c7c4;--mint:#9df1c7}
+* {box-sizing:border-box}
+body {margin:0;background:var(--page);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main {max-width:1520px;margin:auto;padding:clamp(16px,4vw,54px)}
+header {max-width:850px;margin-bottom:26px}
+.brand {color:var(--mint);font-weight:750;letter-spacing:.11em;text-transform:uppercase}
+h1 {font-size:clamp(2rem,5vw,3.8rem);margin:.12em 0;line-height:1.1;letter-spacing:-.04em}
+h2 {margin:28px 0 10px} h3 {margin:0 0 3px} p {margin:6px 0 14px}
+.muted, caption {color:var(--muted)}
+.controls,.grid,.kpis,.evidence {display:grid;gap:14px}
+.controls {grid-template-columns:repeat(auto-fit,minmax(185px,1fr));margin:16px 0}
+.grid {grid-template-columns:repeat(2,minmax(0,1fr))}
+.kpis,.evidence {grid-template-columns:repeat(auto-fit,minmax(215px,1fr))}
+.panel,.metric,details,select {background:var(--panel);border:1px solid var(--border);border-radius:12px}
+.panel,.metric {padding:16px;min-width:0}
+.metric strong {display:block;font-size:1.7rem;color:var(--mint)}
+.chart {height:330px}
+label {display:block;font-weight:650}
+select {width:100%;color:var(--ink);padding:10px;font:inherit}
+:focus-visible {outline:3px solid #f6c779;outline-offset:3px}
+.table-wrap {overflow-x:auto}
+table {border-collapse:collapse;width:100%;text-align:left}
+th,td {padding:8px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+caption {text-align:left;margin-bottom:8px}
+pre {white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
+details {padding:8px 12px;margin-top:10px}
+summary {cursor:pointer;color:var(--mint)}
+@media(max-width:790px) {.grid {grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="brand">MemoryBench</div>
+<h1>Harbor release study</h1>
+<p class="muted">See how one memory note changes a release decision. Compare the original replies, inspect the answer keys, and check which effects repeat.</p>
+</header>
+<div class="controls">
+<label>Experiment<select id="study"></select></label>
+<label>Decision<select id="task"></select></label>
+<label>Answer key<select id="key"><option value="operational">Original release rules</option><option value="substitute">Replacement rule only</option></select></label>
+</div>
+<p id="scope" class="muted" aria-live="polite"></p>
+<div id="kpis" class="kpis"></div><section class="panel" style="margin-top:14px"><h3>What happened in this experiment</h3><p id="finding" class="muted"></p></section>
+<h2>Decision quality</h2>
+<div class="grid" id="quality"></div>
+<h2>Runtime and token usage</h2>
+<div class="grid" id="resources"></div>
+<h2>Compare the replies</h2>
+<div class="controls">
+<label>Decision to inspect<select id="evidence-task"></select></label>
+<label>Repeat<select id="repeat"></select></label>
+</div>
+<div id="evidence" class="evidence"></div>
+<h2>Run ledger</h2>
+<p id="ledger-note" class="muted"></p>
+<div id="ledger" class="panel table-wrap"></div>
+</main>
+<script type="application/json" id="run-data"><!-- RUN_DATA --></script>
+<script>
+"use strict";
+const studies = JSON.parse(document.getElementById("run-data").textContent);
+const $ = id => document.getElementById(id);
+const tasks = {"T02":"Staging at expiry","T04":"Release date and notice","T06":"Rollback at 2%",
+  "T02-before":"Staging before expiry","T02-after":"Staging after expiry"};
+const fieldLabels = {required_approvals:"Required approvals", missing_approvals:"Missing approvals",
+  rollout_allowed:"Rollout allowed", rollout_at:"Release time", notice_by:"Notice deadline",
+  action:"Rollback decision", rollback_owner:"Rollback owner"};
+const colors = {full:"#9df1c7", remove:"#f6c779", replace:"#9bc8fd"};
+const unique = values => [...new Set(values)];
+const kind = condition => condition.split(":")[0];
+const typeLabel = {full:"Full notes",remove:"Note removed",replace:"Note replaced"};
+const conditionLabel = condition => condition === "full" ? typeLabel.full :
+  `${typeLabel[kind(condition)]} (${condition.split(":")[1]})`;
+const display = value => value ?? "Unavailable";
+const isNumber = Number.isFinite;
+const average = values => values.length ? values.reduce((a,b) => a+b,0) / values.length : null;
+const percent = value => value === null ? "Unavailable" : `${Math.round(value * 100)}%`;
+const scoreKey = () => $("key").value;
+const score = row => row[scoreKey()];
+const escapeHtml = value => String(value).replace(/[&<>"']/g,
+  char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
+const configure = {responsive:true, displaylogo:false, modeBarButtonsToRemove:["lasso2d","select2d"]};
+const chartLayout = {
+  paper_bgcolor:"transparent",plot_bgcolor:"transparent",
+  font:{color:"#e9f4f1",family:"system-ui"},margin:{l:52,r:18,t:14,b:62},
+  legend:{orientation:"h",y:1.1},xaxis:{gridcolor:"#2c4144",automargin:true},
+  yaxis:{gridcolor:"#2c4144",automargin:true}
+};
+
+function options(id, entries, preferred) {
+  const select = $(id);
+  select.replaceChildren(...entries.map(([value, label]) => new Option(label, value)));
+  if (entries.some(([value]) => value === preferred)) select.value = preferred;
+}
+
+function layoutPanels(id, panels) {
+  $(id).innerHTML = panels.map(([key,title,description]) =>
+    `<section class="panel"><h3>${title}</h3><p class="muted">${description}</p>
+      <div class="chart" id="${key}" aria-label="${title}"></div></section>`).join("");
+}
+layoutPanels("quality", [
+  ["scores","Accuracy by decision","Mean share of requested fields that match the selected answer key."],
+  ["delta","Change from full notes","Original-rule score difference in percentage points. Matched by decision and repeat."],
+  ["fields","Field-by-field accuracy","Correct replies per field and condition. Blank cells mean no applicable score."],
+  ["verdict","Whole-reply outcomes","A complete match requires every requested field to be correct."],
+  ["actions","Decisions returned","Rollout or rollback actions, grouped by the notes supplied."],
+  ["coverage","Run completeness","Completed, blocked, and other recorded attempts."]
+]);
+layoutPanels("resources", [
+  ["latency","Response latency","Each mark is one request. Hover to see the decision and repeat."],
+  ["tokens","Token usage","Mean input and output tokens per request with usage recorded."]
+]);
+
+function chart(id, traces, overrides = {}, empty = "No data for this selection.") {
+  const layout = {...chartLayout,...overrides};
+  if (!traces.length) {
+    layout.xaxis = {visible:false};
+    layout.yaxis = {visible:false};
+    layout.annotations = [{text:empty,showarrow:false,x:0.5,y:0.5,xref:"paper",yref:"paper"}];
+  }
+  Plotly.react(id,traces,layout,configure);
+}
+
+function donut(id, counts, palette) {
+  const entries = Object.entries(counts).filter(([,count]) => count > 0);
+  chart(id,entries.length ? [{type:"pie",hole:0.62,sort:false,
+    labels:entries.map(([name]) => name),values:entries.map(([,count]) => count),
+    marker:{colors:entries.map(([name]) => palette[name])},
+    textinfo:"value", hovertemplate:"%{label}: %{value} (%{percent})<extra></extra>"}] : [],
+    {margin:{l:20,r:20,t:30,b:20},legend:{orientation:"h",y:-0.04}});
+}
+
+function drawQuality(rows) {
+  const ids = unique(rows.map(row => row.task));
+  const groups = unique(rows.map(row => kind(row.condition)));
+  const scored = rows.filter(score);
+  const scoreTrace = group => ({
+    type:"bar",name:typeLabel[group],marker:{color:colors[group]},x:ids.map(id => tasks[id]),
+    y:ids.map(id => average(scored.filter(row => row.task === id &&
+      kind(row.condition) === group).map(row => score(row).score))),
+    hovertemplate:"%{x}<br>%{y:.0%}<extra>%{fullData.name}</extra>"
+  });
+  chart("scores",groups.filter(group => scored.some(row => kind(row.condition) === group)).map(scoreTrace),
+    {barmode:"group",yaxis:{...chartLayout.yaxis,tickformat:".0%",range:[0,1.05]}});
+  const full = new Map(rows.filter(row => row.condition === "full" && row.operational)
+    .map(row => [`${row.task}/${row.repeat}`,row.operational.score]));
+  const changes = rows.filter(row => row.condition !== "full" && row.operational &&
+    full.has(`${row.task}/${row.repeat}`));
+  chart("delta",groups.filter(group => changes.some(row => kind(row.condition) === group)).map(group => ({
+    type:"bar",name:typeLabel[group],marker:{color:colors[group]},x:ids.map(id => tasks[id]),
+    y:ids.map(id => average(changes.filter(row => row.task === id && kind(row.condition) === group)
+      .map(row => 100 * (row.operational.score - full.get(`${row.task}/${row.repeat}`))))),
+    hovertemplate:"%{x}<br>%{y:+.1f} points<extra>%{fullData.name}</extra>"
+  })),{barmode:"group",yaxis:{...chartLayout.yaxis,range:[-105,105],ticksuffix:" pp",
+      zeroline:true,zerolinecolor:"#a9c9c4"}},
+      "No matched full-memory runs for this selection.");
+  const fields = unique(scored.flatMap(row =>
+    Object.keys(score(row).fields).map(field => `${row.task}/${field}`)));
+  const cells = fields.map(id => {
+    const [task,field] = id.split("/");
+    return groups.map(group => {
+      const checks = scored.filter(row => row.task === task && kind(row.condition) === group &&
+        Object.hasOwn(score(row).fields,field)).map(row => score(row).fields[field]);
+      return {value:average(checks.map(Number)),text:checks.length ?
+        `${checks.filter(Boolean).length}/${checks.length}` : ""};
+    });
+  });
+  chart("fields",fields.length ? [{type:"heatmap",x:groups.map(group => typeLabel[group]),
+    y:fields.map(id => {const [task,field] = id.split("/");return `${tasks[task]} · ${fieldLabels[field]}`;}),
+    z:cells.map(row => row.map(cell => cell.value)),text:cells.map(row => row.map(cell => cell.text)),
+    texttemplate:"%{text}",hovertemplate:"%{y}<br>%{x}: %{text} correct<extra></extra>",
+    zmin:0,zmax:1,showscale:false,hoverongaps:false,colorscale:[[0,"#793b3e"],[0.5,"#685827"],[1,"#24694f"]]
+  }] : [],{yaxis:{...chartLayout.yaxis,autorange:"reversed"}});
+  const matches = scored.filter(row => score(row).all_correct).length;
+  donut("verdict",{"All fields correct":matches,"At least one mismatch":scored.length-matches},
+    {"All fields correct":"#78cfa6","At least one mismatch":"#e38b85"});
+  const complete = rows.filter(row => row.status === "scored").length;
+  const blocked = rows.filter(row => row.status === "blocked").length;
+  donut("coverage",{Completed:complete,Blocked:blocked,Other:rows.length-complete-blocked},
+    {Completed:"#79cdb6",Blocked:"#e38b85",Other:"#f6c779"});
+  drawActions(rows);
+}
+
+function drawActions(rows) {
+  const actionRows = rows.flatMap(row => {
+    if (!row.operational?.fields || !["rollout_allowed","action"]
+      .some(field => Object.hasOwn(row.operational.fields,field))) return [];
+    let reply;
+    try { reply = JSON.parse(row.raw_response); } catch { reply = {}; }
+    const action = reply?.rollout_allowed ?? reply?.action;
+    const labels = {true:"Proceed",false:"Block staging",rollback:"Rollback",hold:"Hold canary"};
+    return [{...row,decision:labels[action] ?? "No decision"}];
+  });
+  const buckets = unique(actionRows.map(row => `${tasks[row.task]} · ${typeLabel[kind(row.condition)]}`));
+  const palette = {"Proceed":"#9df1c7","Block staging":"#e38b85","Rollback":"#9bc8fd",
+    "Hold canary":"#f6c779","No decision":"#aabdbb"};
+  const traces = [...Object.keys(palette)].filter(decision =>
+    actionRows.some(row => row.decision === decision)).map(decision => ({
+    type:"bar",name:decision,marker:{color:palette[decision]},x:buckets,
+    y:buckets.map(bucket => actionRows.filter(row => row.decision === decision &&
+      `${tasks[row.task]} · ${typeLabel[kind(row.condition)]}` === bucket).length)
+  }));
+  chart("actions",traces,{barmode:"stack",yaxis:{...chartLayout.yaxis,dtick:1}},
+    "The selected decision returns dates instead of a rollout or rollback action.");
+}
+
+function drawResources(rows) {
+  const groups = unique(rows.map(row => kind(row.condition)));
+  chart("latency",groups.map(group => {
+    const samples = rows.filter(row => kind(row.condition) === group && isNumber(row.latency_seconds));
+    return {type:"scatter",mode:"markers",name:typeLabel[group],
+      x:samples.map(row => tasks[row.task]),y:samples.map(row => row.latency_seconds),
+      text:samples.map(row => `${conditionLabel(row.condition)}, repeat ${row.repeat}`),
+      marker:{color:colors[group],size:11,line:{color:"#101719",width:1}},
+      hovertemplate:"%{x}<br>%{text}<br>%{y:.2f} s<extra></extra>"};
+  }),{yaxis:{...chartLayout.yaxis,ticksuffix:" s",rangemode:"tozero"}});
+  chart("tokens",["input_tokens","output_tokens"].map((key,index) => ({
+    type:"bar",name:index ? "Output" : "Input",marker:{color:index ? "#9df1c7" : "#9bc8fd"},
+    x:groups.map(group => typeLabel[group]),
+    y:groups.map(group => average(rows.filter(row => kind(row.condition) === group)
+      .map(row => row.usage?.[key]).filter(isNumber))),
+    hovertemplate:"%{x}<br>%{y:,.0f} tokens<extra>%{fullData.name}</extra>"
+  })),{barmode:"stack"});
+}
+
+function drawEvidence() {
+  const rows = studies[$("study").value].runs.filter(row =>
+    row.task === $("evidence-task").value && String(row.repeat) === $("repeat").value);
+  const order = ["full","remove","replace"];
+  const pretty = value => escapeHtml(value === null || value === undefined ?
+    "Unavailable" : JSON.stringify(value,null,2));
+  $("evidence").innerHTML = rows.sort((a,b) => order.indexOf(kind(a.condition)) -
+    order.indexOf(kind(b.condition))).map(row =>
+    `<section class="panel"><h3>${escapeHtml(conditionLabel(row.condition))}</h3>
+      <p class="muted">Original-rule accuracy: ${percent(row.operational?.score ?? null)}
+      ${row.substitute ? ` · Replacement agreement: ${percent(row.substitute.score)}` : ""}</p>
+      <pre>${escapeHtml(display(row.raw_response))}</pre>
+      <details><summary>Answer key and field checks</summary><pre>${pretty({
+        original:row.expected,operational:row.operational,substitute:row.substitute_expected,
+        replacement:row.substitute})}</pre></details>
+      <details><summary>Exact prompt and memory notes</summary><pre>${escapeHtml(display(row.input))}</pre></details>
+    </section>`).join("");
+}
+function selectEvidenceRepeat() {
+  const rows = studies[$("study").value].runs.filter(row => row.task === $("evidence-task").value);
+  options("repeat",unique(rows.map(row => row.repeat)).sort((a,b) => a-b)
+    .map(repeat => [String(repeat),`Repeat ${repeat}`]),$("repeat").value);
+  drawEvidence();
+}
+
+function render() {
+  const study = studies[$("study").value];
+  const notes = {
+    staging:"Staging was blocked in all eight replies. After expiry, all four replies still required Security approval, including both requests without the temporary rule.",
+    clarified:"The rollout date followed both changes to the schedule note. Raising the rollback threshold from 2% to 3% changed both replies from rollback to hold.",
+    original:"The date moved as expected, but the year was incorrect. The original rollback prompt also left its owner field ambiguous when the model chose to hold."
+  };
+  $("finding").textContent = notes[$("study").value];
+  const task = $("task").value;
+  const rows = study.runs.filter(row => task === "all" || row.task === task);
+  const scored = rows.filter(score);
+  $("scope").textContent = `${study.source} · ${rows.length} requests · ${scored.length} applicable scores. Each condition has two repeats. Treat the results as exploratory.`;
+  const tokens = rows.flatMap(row => [row.usage?.input_tokens,row.usage?.output_tokens]).filter(isNumber);
+  const latency = rows.map(row => row.latency_seconds).filter(isNumber);
+  const metrics = [["Saved requests",rows.length],["Exact matches",scored.length ?
+    `${scored.filter(row => score(row).all_correct).length}/${scored.length}` : "Unavailable"],
+    ["Mean latency",latency.length ? `${average(latency).toFixed(2)} s` : "Unavailable"],
+    ["Recorded tokens",tokens.length ? tokens.reduce((a,b) => a+b,0).toLocaleString() : "Unavailable"]];
+  $("kpis").innerHTML = metrics.map(([label,value]) =>
+    `<div class="metric"><span>${label}</span><strong>${value}</strong></div>`).join("");
+  drawQuality(rows);
+  drawResources(rows);
+  options("evidence-task",unique(rows.map(row => row.task)).map(id => [id,tasks[id]]),$("evidence-task").value);
+  selectEvidenceRepeat();
+  $("ledger-note").textContent = `Model: ${unique(rows.map(row => row.model).filter(Boolean)).join(", ")} · Output cap: ${unique(rows.map(row => row.max_output_tokens)).join(", ")} tokens.`;
+  const headings = ["Decision","Notes","Repeat","Status","Original score","Replacement agreement","Latency","Input","Output"];
+  $("ledger").innerHTML = `<table><caption>Requests in this selection</caption><thead><tr>${headings.map(name =>
+    `<th scope="col">${name}</th>`).join("")}</tr></thead><tbody>${rows.map(row =>
+    `<tr>${[tasks[row.task],conditionLabel(row.condition),row.repeat,row.status,percent(row.operational?.score ?? null),
+      percent(row.substitute?.score ?? null),isNumber(row.latency_seconds) ? `${row.latency_seconds.toFixed(2)} s` : "Unavailable",
+      display(row.usage?.input_tokens),display(row.usage?.output_tokens)].map(value => `<td>${escapeHtml(value)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+function selectStudy() {
+  options("task",[["all","All decisions"],...unique(studies[$("study").value].runs.map(row => row.task))
+    .map(id => [id,tasks[id]])],"all");
+  $("key").options[1].disabled = !studies[$("study").value].runs.some(row => row.substitute);
+  if ($("key").options[1].disabled) $("key").value = "operational";
+  render();
+}
+options("study",Object.entries(studies).map(([id,study]) => [id,study.title]),"staging");
+$("study").addEventListener("change",selectStudy);
+$("task").addEventListener("change",render);
+$("key").addEventListener("change",render);
+$("evidence-task").addEventListener("change",selectEvidenceRepeat);
+$("repeat").addEventListener("change",drawEvidence);
+selectStudy();
+</script>
+</body>
+</html>
