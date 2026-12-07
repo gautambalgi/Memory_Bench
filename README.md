@@ -1,18 +1,29 @@
 # MemoryBench
 
-MemoryBench is a Python and Streamlit workbench for testing how AI assistants use memory. The Study Assistant compares three memory approaches. The Harbor software release study measures which individual notes change decisions.
+MemoryBench is a Python and Streamlit workbench for testing how AI agents use tools and memory. Each part explores a different question and links to its own scenarios, results, and dashboard.
 
 [Read the project report](reports/MemoryBench-Project-Report.md) for the walkthrough of Parts 1 and 2, what each experiment found, and links to the results.
 
-## What I built
+## Experiment index
 
-| View | What you can do |
+| Part | Case study | Question | Where to try it |
+| --- | --- | --- | --- |
+| [Part 1](#part-1-comparing-memory-setups) | Study Assistant | How do three memory setups compare on the same tutoring tasks? | [Public Streamlit demo](https://memory-bench.streamlit.app/) |
+| [Part 2](#part-2-testing-individual-memory-notes) | Harbor software release | Which specific notes change a release decision when removed or replaced? | [Offline dashboard](dashboards/memory-attribution/README.md) |
+
+## Part 1: Comparing memory setups
+
+### What we built
+
+We started with an agent that can calculate, count words, and work with files in its run workspace. Its dashboard records tool calls, results, errors, and timing. We then used a Python Study Assistant to compare three memory setups:
+
+| Setup | Context available to the assistant |
 | --- | --- |
-| **Run dashboard** | Give an agent a task and inspect its tool calls, results, errors, and timing. The agent can calculate, count words, and work with files in its run workspace. |
-| **Study Assistant** | Practice Python and switch between **Session only**, which uses the current chat, **Saved summary**, which carries a short learner summary into a new chat, and **Retrieved notes**, which looks up individual notes relevant to each question. |
-| **Compare** | See the same scenarios side by side, including each tutor's reply, the memory it received, pass or fail reasons, timing, tokens, and estimated cost. |
+| **Session only** | The current chat. |
+| **Saved summary** | The current chat and a saved summary for the learner. |
+| **Retrieved notes** | The current chat and individual notes selected for the question. |
 
-## What I tested
+### What we found
 
 I validated the agent's tools, error recovery, workspace isolation, and run exports. Then I ran seven Study Assistant scenarios with the same model across all three memory modes. The scenarios test tutoring behavior, recall across chats, updated facts, relevance, and learner isolation.
 
@@ -25,12 +36,16 @@ Session only passed its recall checks by asking for missing context. Both memory
 
 [Agent validation](reports/MemoryBench-V0-validation.md) · [Study scenarios](scenarios/README.md) · [Session-only baseline](reports/Study-Assistant-baseline-v1.md) · [Saved-summary results](reports/Study-Assistant-saved-summary-v1.md) · [Retrieved-notes results](reports/Study-Assistant-retrieved-notes-v1.md)
 
-## Harbor software release study
+## Part 2: Testing individual memory notes
+
+### What we built
 
 The release coordinator receives notes about approvals, dates, and rollback rules. The runner
 keeps the task and model fixed, then removes or replaces one note and repeats the request.
 It scores each requested field, tracks whether the agent followed a replacement, and saves
 the notes, raw reply, latency, and token usage.
+
+### What we found
 
 | Decision | What happened in the pilot |
 | --- | --- |
@@ -46,7 +61,9 @@ pilot, and staging expiry probe. Each condition has two repeats. These are explo
 - [Scenario and scoring rules](scenarios/software-release-memory-attribution.md)
 - [Pilot comparison report](reports/Software-Release-Memory-Attribution-Pilot.md)
 
-Preview either run without making API requests:
+### Run the experiment
+
+After [setting up the project locally](#try-it-locally), preview the pilot or staging probe without making API requests:
 
 ```bash
 python -m memorybench.attribution
@@ -55,7 +72,6 @@ python -m memorybench.attribution --staging-boundary
 
 To collect new results, configure `OPENAI_API_KEY` and add `--live` with a fresh `--output` path.
 The scenario instructions give the settings used for the recorded runs.
-
 
 ## Try it locally
 
@@ -80,6 +96,6 @@ Runs and learner memory are stored locally in SQLite. Learner profiles are desig
 
 ## Next
 
-The public demo entry point is `streamlit_demo.py`. It opens **Try a memory scenario**, where visitors can switch memory modes and inspect recorded replies without an API key. **Compare** shows the full results, and **Guided demo** runs the scripted agent example within each visitor's session.
+The Part 1 public demo entry point is `streamlit_demo.py`. It opens **Try a memory scenario**, where visitors can switch memory modes and inspect recorded replies without an API key. **Compare** shows the full results, and **Guided demo** runs the scripted agent example within each visitor's session.
 
-The broader Harbor experiment and repeatable runs across all three Study Assistant memory modes are planned.
+Planned work includes a broader Part 2 experiment and repeatable runs across all three Part 1 memory setups.
