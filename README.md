@@ -9,7 +9,7 @@ MemoryBench is a Python and Streamlit workbench for testing how AI agents use to
 | Part | Case study | Question | Where to try it |
 | --- | --- | --- | --- |
 | [Part 1](#part-1-comparing-memory-setups) | Study Assistant | How do three memory setups compare on the same tutoring tasks? | [Public Streamlit demo](https://memory-bench.streamlit.app/) |
-| [Part 2](#part-2-testing-individual-memory-notes) | Harbor software release | Which specific notes change a release decision when removed or replaced? | [Offline dashboard](dashboards/memory-attribution/README.md) |
+| [Part 2](#part-2-testing-individual-memory-notes) | Harbor software release | Which specific notes change a release decision when removed or replaced? | [Download dashboard (ZIP)](https://raw.githubusercontent.com/gautambalgi/Memory_Bench/main/dashboards/memory-attribution/harbor-dashboard.zip) · [View charts](dashboards/memory-attribution/memorybench-linkedin-results.png) |
 
 ## Part 1: Comparing memory setups
 
@@ -56,7 +56,8 @@ the notes, raw reply, latency, and token usage.
 The offline dashboard includes **44 recorded responses** from the original pilot, clarified
 pilot, and staging expiry probe. Each condition has two repeats. These are exploratory results.
 
-- [Offline dashboard and rebuild instructions](dashboards/memory-attribution/README.md)
+- [Download the interactive dashboard (ZIP)](https://raw.githubusercontent.com/gautambalgi/Memory_Bench/main/dashboards/memory-attribution/harbor-dashboard.zip). Extract it and open index.html in your browser. It works offline without Python or an API key.
+- [Dashboard guide and rebuild instructions](dashboards/memory-attribution/README.md)
 - [Chart-only summary](dashboards/memory-attribution/memorybench-linkedin-results.png)
 - [Scenario and scoring rules](scenarios/software-release-memory-attribution.md)
 - [Pilot comparison report](reports/Software-Release-Memory-Attribution-Pilot.md)

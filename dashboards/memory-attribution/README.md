@@ -1,6 +1,8 @@
 # Harbor memory attribution dashboard
 
-Open index.html in a browser. This standalone dashboard works offline with the bundled Plotly library.
+[Download the interactive dashboard (ZIP)](https://raw.githubusercontent.com/gautambalgi/Memory_Bench/main/dashboards/memory-attribution/harbor-dashboard.zip). Extract it and open index.html in your browser. It works offline without Python or an API key.
+
+[View the charts on GitHub](memorybench-linkedin-results.png).
 
 Use the experiment selector for the staging expiry probe, clarified pilot, or original pilot.
 Choose a decision to focus the plots, and select a repeat to compare the actual answers and notes.
