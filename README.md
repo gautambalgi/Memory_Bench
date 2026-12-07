@@ -2,6 +2,8 @@
 
 MemoryBench is a Python and Streamlit workbench for testing how AI assistants use memory. The Study Assistant compares three memory approaches. The Harbor software release study measures which individual notes change decisions.
 
+[Read the project report](reports/MemoryBench-Project-Report.md) for the walkthrough of Parts 1 and 2, what each experiment found, and links to the results.
+
 ## What I built
 
 | View | What you can do |
